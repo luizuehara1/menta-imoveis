@@ -1934,6 +1934,15 @@ function AdminContractFormInner() {
       return {
         ...prev,
         nomeCliente: client.nome,
+        compradorNome: client.nome,
+        proponenteNome: client.nome,
+        nomeComprador: client.nome,
+        nomeCompleto: client.nome,
+        clienteNome: client.nome,
+        compradorNomeCompleto: client.nome,
+        proponenteNomeCompleto: client.nome,
+        clienteNomeCompleto: client.nome,
+        ...(target === 'locatario' ? { locatarioNome: client.nome } : {}),
         dados: updatedDados
       };
     });
@@ -3014,11 +3023,44 @@ function AdminContractFormInner() {
         ((contract as any).imovelNomeEdificio !== "Imóvel" ? (contract as any).imovelNomeEdificio : "") ||
         "Imóvel";
       
-      // 2. Normalize Parties
-      const compradorNormalizado = normalizarPessoa(contract.dados?.proponente, 'comprador');
-      const vendedorNormalizado = normalizarPessoa(contract.dados?.vendedor || contract.dados?.aceitante, 'vendedor');
-      const locadorNormalizado = normalizarPessoa(contract.dados?.locador, 'locador');
-      const locatarioNormalizado = normalizarPessoa(contract.dados?.locatario, 'locatario');
+      // 2. Synchronize authoritative edited names (preserving exact user capitalization) before normalizing parties
+      const editedClientName = (
+        contract.tipoContrato === 'locacao_temporaria'
+          ? (contract.dados?.locatario?.nome ?? contract.nomeCliente ?? '')
+          : (contract.nomeCliente ?? contract.dados?.proponente?.nome ?? '')
+      ).trim();
+
+      const editedSellerName = (
+        contract.tipoContrato === 'locacao_temporaria'
+          ? (contract.dados?.locador?.nome ?? contract.nomeVendedor ?? '')
+          : (contract.nomeVendedor ?? contract.dados?.vendedor?.nome ?? contract.dados?.aceitante?.nome ?? '')
+      ).trim();
+
+      const proponenteParaSalvar = {
+        ...(contract.dados?.proponente || {}),
+        nome: editedClientName,
+      };
+      const vendedorParaSalvar = {
+        ...(contract.dados?.vendedor || contract.dados?.aceitante || {}),
+        nome: editedSellerName,
+      };
+      const locadorParaSalvar = {
+        ...(contract.dados?.locador || {}),
+        nome: contract.tipoContrato === 'locacao_temporaria'
+          ? editedSellerName
+          : (contract.dados?.locador?.nome || editedSellerName),
+      };
+      const locatarioParaSalvar = {
+        ...(contract.dados?.locatario || {}),
+        nome: contract.tipoContrato === 'locacao_temporaria'
+          ? editedClientName
+          : (contract.dados?.locatario?.nome || editedClientName),
+      };
+
+      const compradorNormalizado = normalizarPessoa(proponenteParaSalvar, 'comprador');
+      const vendedorNormalizado = normalizarPessoa(vendedorParaSalvar, 'vendedor');
+      const locadorNormalizado = normalizarPessoa(locadorParaSalvar, 'locador');
+      const locatarioNormalizado = normalizarPessoa(locatarioParaSalvar, 'locatario');
 
       // 3. Normalize Spouses (preserve entered values or fallback)
       const compradorConjugeNormalizado = {
@@ -3076,6 +3118,20 @@ function AdminContractFormInner() {
         ...locadorConjugeNormalizado,
         ...locatarioNormalizado,
         ...locatarioConjugeNormalizado,
+        nomeCliente: editedClientName,
+        compradorNome: editedClientName,
+        proponenteNome: editedClientName,
+        nomeComprador: editedClientName,
+        nomeCompleto: editedClientName,
+        clienteNome: editedClientName,
+        compradorNomeCompleto: editedClientName,
+        proponenteNomeCompleto: editedClientName,
+        clienteNomeCompleto: editedClientName,
+        nomeVendedor: editedSellerName,
+        vendedorNome: editedSellerName,
+        proprietarioNome: editedSellerName,
+        nomeProprietario: editedSellerName,
+        proprietario: editedSellerName,
         status: finalizar ? 'finalizado' : (contract.status || 'rascunho'),
         imovelId: contract.imovelId || selectedProperty?.id || '',
         imovelCodigo: selectedProperty?.code || contract.imovelCodigo || '',
@@ -3087,9 +3143,9 @@ function AdminContractFormInner() {
         valorSinal: Number(contract.valorSinal || contract.valorSinalNegocio || contract.dados?.pagamento?.valorSinal || contract.dados?.pagamento?.valorSinalNegocio || contract.dados?.termos?.valorSinal || contract.dados?.termos?.valorSinalNegocio || contract.dados?.arras?.valorArras || 0),
         valorSinalNegocio: Number(contract.valorSinal || contract.valorSinalNegocio || contract.dados?.pagamento?.valorSinal || contract.dados?.pagamento?.valorSinalNegocio || contract.dados?.termos?.valorSinal || contract.dados?.termos?.valorSinalNegocio || contract.dados?.arras?.valorArras || 0),
         valorPorExtenso: contract.dados?.[contract.tipoContrato === 'proposta' ? 'pagamento' : 'termos']?.valorExtenso || valorMonetarioPorExtenso(Number(contract.valor || 0)),
-        locadorNome: contract.dados?.locador?.nome || contract.nomeVendedor || '',
+        locadorNome: locadorParaSalvar.nome || '',
         locadorDocumento: contract.dados?.locador?.cpf || '',
-        locatarioNome: contract.nomeCliente || '',
+        locatarioNome: locatarioParaSalvar.nome || '',
         locatarioDocumento: contract.dados?.locatario?.cpf || contract.dados?.proponente?.cpf || '',
         valorAluguel: contract.valor || 0,
         valorTotalLocatario: contract.valor || 0,
@@ -3098,7 +3154,7 @@ function AdminContractFormInner() {
         atualizadoEm: serverTimestamp(),
         criadoPor: user?.uid || null,
         comprador: {
-          nome: contract.nomeCliente || "",
+          nome: editedClientName,
           documento: contract.dados?.proponente?.cpf || contract.dados?.proponente?.cpfCnpj || "",
           rg: contract.dados?.proponente?.rg || "",
           estadoCivil: contract.dados?.proponente?.estadoCivil || "Solteiro(a)",
@@ -3111,7 +3167,7 @@ function AdminContractFormInner() {
           conjugeCpf: compradorConjugeNormalizado.compradorConjugeCpf,
         },
         vendedor: {
-          nome: contract.nomeVendedor || "",
+          nome: editedSellerName,
           documento: contract.dados?.vendedor?.cpf || contract.dados?.vendedor?.cpfCnpj || "",
           rg: contract.dados?.vendedor?.rg || "",
           estadoCivil: contract.dados?.vendedor?.estadoCivil || "Solteiro(a)",
@@ -3126,25 +3182,41 @@ function AdminContractFormInner() {
         dados: {
           ...contract.dados,
           proponente: {
-            ...contract.dados?.proponente,
+            ...proponenteParaSalvar,
             ...compradorConjugeNormalizado,
             conjugeNome: compradorConjugeNormalizado.compradorConjugeNome,
             conjugeCpf: compradorConjugeNormalizado.compradorConjugeCpf,
           },
           vendedor: {
-            ...contract.dados?.vendedor,
+            ...vendedorParaSalvar,
             ...vendedorConjugeNormalizado,
             conjugeNome: vendedorConjugeNormalizado.vendedorConjugeNome,
             conjugeCpf: vendedorConjugeNormalizado.vendedorConjugeCpf,
           },
+          ...(contract.dados?.aceitante
+            ? {
+                aceitante: {
+                  ...contract.dados.aceitante,
+                  nome: editedSellerName,
+                },
+              }
+            : {}),
+          ...(contract.dados?.proprietario || contract.tipoContrato === 'administracao_temporaria'
+            ? {
+                proprietario: {
+                  ...(contract.dados?.proprietario || {}),
+                  nome: editedSellerName,
+                },
+              }
+            : {}),
           locador: {
-            ...contract.dados?.locador,
+            ...locadorParaSalvar,
             ...locadorConjugeNormalizado,
             conjugeNome: locadorConjugeNormalizado.locadorConjugeNome,
             conjugeCpf: locadorConjugeNormalizado.locadorConjugeCpf,
           },
           locatario: {
-            ...contract.dados?.locatario,
+            ...locatarioParaSalvar,
             ...locatarioConjugeNormalizado,
             conjugeNome: locatarioConjugeNormalizado.locatarioConjugeNome,
             conjugeCpf: locatarioConjugeNormalizado.locatarioConjugeCpf,
@@ -3328,12 +3400,17 @@ function AdminContractFormInner() {
 
       // Section 6 & 10: Store official fields for the Accepting Party when tipoContrato is 'aceite' or 'contraproposta'
       if (contract.tipoContrato === 'aceite' || contract.tipoContrato === 'contraproposta') {
-        const parteAceitante = getParteAceitante({ ...dadosContrato, ...contract });
         const usesVendedor = contract.usarVendedorComoAceitante === true || contract.parteAceitanteTipo === "vendedor";
+        const parteAceitante = getParteAceitante({
+          ...finalDadosContrato,
+          parteAceitanteNome: usesVendedor ? editedSellerName : editedClientName,
+          usarVendedorComoAceitante: contract.usarVendedorComoAceitante === true,
+          parteAceitanteTipo: usesVendedor ? "vendedor" : "comprador",
+        });
         const parteAceitanteFinal = {
           usarVendedorComoAceitante: contract.usarVendedorComoAceitante === true,
           parteAceitanteTipo: usesVendedor ? "vendedor" : "comprador",
-          parteAceitanteNome: parteAceitante.nome,
+          parteAceitanteNome: usesVendedor ? editedSellerName : editedClientName,
           parteAceitanteCpf: parteAceitante.cpf,
           parteAceitanteRg: parteAceitante.rg,
           parteAceitanteProfissao: parteAceitante.profissao,
@@ -3814,6 +3891,96 @@ function AdminContractFormInner() {
     });
   };
 
+  const updateClientName = (value: string, section: 'proponente' | 'locatario' = 'proponente') => {
+    setContract((prev: any) => {
+      const isBuyerAceitante =
+        (prev.tipoContrato === 'aceite' || prev.tipoContrato === 'contraproposta') &&
+        !(prev.usarVendedorComoAceitante === true || prev.parteAceitanteTipo === 'vendedor');
+
+      return {
+        ...prev,
+        nomeCliente: value,
+        compradorNome: value,
+        proponenteNome: value,
+        nomeComprador: value,
+        nomeCompleto: value,
+        clienteNome: value,
+        compradorNomeCompleto: value,
+        proponenteNomeCompleto: value,
+        clienteNomeCompleto: value,
+        ...(section === 'locatario' ? { locatarioNome: value } : {}),
+        ...(isBuyerAceitante ? { parteAceitanteNome: value } : {}),
+        comprador: {
+          ...(prev.comprador || {}),
+          nome: value,
+        },
+        dados: {
+          ...(prev.dados || {}),
+          ...(isBuyerAceitante ? { parteAceitanteNome: value } : {}),
+          [section]: {
+            ...(prev.dados?.[section] || {}),
+            nome: value,
+          },
+        },
+      };
+    });
+  };
+
+  const updateSellerName = (value: string, section: 'vendedor' | 'locador' | 'proprietario' = 'vendedor') => {
+    setContract((prev: any) => {
+      const isSellerAceitante =
+        (prev.tipoContrato === 'aceite' || prev.tipoContrato === 'contraproposta') &&
+        (prev.usarVendedorComoAceitante === true || prev.parteAceitanteTipo === 'vendedor');
+
+      return {
+        ...prev,
+        nomeVendedor: value,
+        vendedorNome: value,
+        proprietarioNome: value,
+        nomeProprietario: value,
+        proprietario: value,
+        ...(section === 'locador' ? { locadorNome: value } : {}),
+        ...(isSellerAceitante ? { parteAceitanteNome: value } : {}),
+        vendedor: {
+          ...(prev.vendedor || {}),
+          nome: value,
+        },
+        dados: {
+          ...(prev.dados || {}),
+          ...(isSellerAceitante ? { parteAceitanteNome: value } : {}),
+          vendedor: {
+            ...(prev.dados?.vendedor || {}),
+            nome: value,
+          },
+          ...(section === 'locador'
+            ? {
+                locador: {
+                  ...(prev.dados?.locador || {}),
+                  nome: value,
+                },
+              }
+            : {}),
+          ...(section === 'proprietario'
+            ? {
+                proprietario: {
+                  ...(prev.dados?.proprietario || {}),
+                  nome: value,
+                },
+              }
+            : {}),
+          ...(section === 'vendedor' && prev.dados?.aceitante
+            ? {
+                aceitante: {
+                  ...prev.dados.aceitante,
+                  nome: value,
+                },
+              }
+            : {}),
+        },
+      };
+    });
+  };
+
   const toggleMetodo = (section: 'pagamento' | 'termos', metodo: string) => {
     const currentMetodos = [...((contract?.dados as any)?.[section]?.metodos || [])];
     const index = currentMetodos.indexOf(metodo);
@@ -4227,10 +4394,7 @@ function AdminContractFormInner() {
                         </div>
 
                         <div className="space-y-4">
-                          <input type="text" className="input-field" placeholder="Nome Completo / Razão Social" value={contract.dados?.locador?.nome || ''} onChange={e => {
-                            updateDados('locador', 'nome', e.target.value);
-                            setContract(prev => ({ ...prev, nomeVendedor: e.target.value }));
-                          }} />
+                          <input type="text" className="input-field" placeholder="Nome Completo / Razão Social" value={contract.dados?.locador?.nome || ''} onChange={e => updateSellerName(e.target.value, 'locador')} />
                           <div className="grid grid-cols-2 gap-4">
                             <input type="text" className="input-field" placeholder="CPF / CNPJ" value={contract.dados?.locador?.cpfCnpj || ''} onChange={e => updateDados('locador', 'cpfCnpj', e.target.value)} />
                             <input type="text" className="input-field" placeholder="RG / IE" value={contract.dados?.locador?.rgIe || ''} onChange={e => updateDados('locador', 'rgIe', e.target.value)} />
@@ -4426,10 +4590,7 @@ function AdminContractFormInner() {
                         )}
 
                         <div className="space-y-4">
-                          <input type="text" className="input-field" placeholder="Nome Completo" value={contract.dados?.locatario?.nome || ''} onChange={e => {
-                            updateDados('locatario', 'nome', e.target.value);
-                            setContract(prev => ({ ...prev, nomeCliente: e.target.value }));
-                          }} />
+                          <input type="text" className="input-field" placeholder="Nome Completo" value={contract.dados?.locatario?.nome || ''} onChange={e => updateClientName(e.target.value, 'locatario')} />
                           <div className="grid grid-cols-2 gap-4">
                             <input type="text" className="input-field" placeholder="CPF" value={contract.dados?.locatario?.cpf || ''} onChange={e => updateDados('locatario', 'cpf', e.target.value)} />
                             <input type="text" className="input-field" placeholder="RG" value={contract.dados?.locatario?.rg || ''} onChange={e => updateDados('locatario', 'rg', e.target.value)} />
@@ -4927,11 +5088,7 @@ function AdminContractFormInner() {
                               className="input-field" 
                               placeholder="Nome Completo" 
                               value={contract.nomeVendedor || contract.dados?.vendedor?.nome || ''} 
-                              onChange={e => {
-                                updateDados('vendedor', 'nome', e.target.value);
-                                updateDados('proprietario', 'nome', e.target.value);
-                                setContract(prev => ({ ...prev, nomeVendedor: e.target.value, proprietario: e.target.value }));
-                              }} 
+                              onChange={e => updateSellerName(e.target.value, 'proprietario')} 
                             />
                           </div>
 
@@ -5455,7 +5612,7 @@ function AdminContractFormInner() {
                               type="text" 
                               className="input-field" 
                               value={contract.nomeCliente} 
-                              onChange={e => setContract({...contract, nomeCliente: e.target.value})} 
+                              onChange={e => updateClientName(e.target.value, 'proponente')} 
                             />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
@@ -5719,7 +5876,7 @@ function AdminContractFormInner() {
                               className="input-field" 
                               placeholder="Nome Completo"
                               value={contract.nomeVendedor} 
-                              onChange={e => setContract({...contract, nomeVendedor: e.target.value})} 
+                              onChange={e => updateSellerName(e.target.value, 'vendedor')} 
                             />
                           </div>
                           <div className="grid grid-cols-2 gap-4">
