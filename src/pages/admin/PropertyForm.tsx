@@ -184,12 +184,23 @@ function normalizeImages(imovel: any, aplicarPadrao = true): any[] {
 
 const toNumber = (value: any): number => {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (value === null || value === undefined) return 0;
 
-  const clean = String(value || "0")
-    .replace("R$", "")
-    .replace(/\./g, "")
-    .replace(",", ".")
+  let clean = String(value)
+    .replace(/R\$/gi, "")
+    .replace(/[\s\u00A0\u202F]/g, "")
     .trim();
+
+  if (!clean) return 0;
+
+  if (clean.includes(",")) {
+    clean = clean.replace(/\./g, "").replace(",", ".");
+  } else if (clean.includes(".")) {
+    const isBrazilianThousands = /^-?\d{1,3}(\.\d{3})+$/.test(clean);
+    if (isBrazilianThousands) {
+      clean = clean.replace(/\./g, "");
+    }
+  }
 
   const number = Number(clean);
   return Number.isFinite(number) ? number : 0;
@@ -596,6 +607,38 @@ export default function AdminPropertyForm() {
   const priceVenda = watch('priceVenda');
   const areaUtil = watch('usefulArea');
   const areaConstruida = watch('areaConstruida');
+  const areaTotal = watch('totalArea');
+
+  const areaUtilNum = toNumber(areaUtil);
+  const areaConstruidaNum = toNumber(areaConstruida);
+  const areaTotalNum = toNumber(areaTotal);
+  const areaBase =
+    areaUtilNum > 0
+      ? areaUtilNum
+      : areaConstruidaNum > 0
+        ? areaConstruidaNum
+        : areaTotalNum > 0
+          ? areaTotalNum
+          : 0;
+  const areaBaseLabel =
+    areaUtilNum > 0
+      ? 'Usando Área Útil'
+      : areaConstruidaNum > 0
+        ? 'Usando Área Construída'
+        : areaTotalNum > 0
+          ? 'Usando Área Total'
+          : 'Informe a área';
+
+  const priceVendaNum = toNumber(priceVenda);
+  const priceLocacaoNum = toNumber(priceLocacao);
+  const valorM2VendaCalculado =
+    areaBase > 0 && priceVendaNum > 0
+      ? Math.round((priceVendaNum / areaBase) * 100) / 100
+      : 0;
+  const valorM2LocacaoCalculado =
+    areaBase > 0 && priceLocacaoNum > 0
+      ? Math.round((priceLocacaoNum / areaBase) * 100) / 100
+      : 0;
 
   useEffect(() => {
     const total = toNumber(priceLocacao) + 
@@ -613,25 +656,9 @@ export default function AdminPropertyForm() {
   }, [priceLocacao, condoFee, iptu, valorTaxaLixo, valorTaxaGas, valorTaxaAgua, valorTaxaLuz, fireInsurance, taxes, setValue]);
 
   useEffect(() => {
-    const areaBase = Number(areaUtil) || Number(areaConstruida);
-    
-    if (areaBase > 0) {
-      if (priceVenda > 0) {
-        setValue('valorMetroQuadrado', priceVenda / areaBase);
-      } else {
-        setValue('valorMetroQuadrado', 0);
-      }
-
-      if (priceLocacao > 0) {
-        setValue('valorMetroQuadradoLocacao', priceLocacao / areaBase);
-      } else {
-        setValue('valorMetroQuadradoLocacao', 0);
-      }
-    } else {
-      setValue('valorMetroQuadrado', 0);
-      setValue('valorMetroQuadradoLocacao', 0);
-    }
-  }, [priceVenda, priceLocacao, areaUtil, areaConstruida, setValue]);
+    setValue('valorMetroQuadrado', valorM2VendaCalculado);
+    setValue('valorMetroQuadradoLocacao', valorM2LocacaoCalculado);
+  }, [valorM2VendaCalculado, valorM2LocacaoCalculado, setValue]);
 
   const handleCepLookup = async (cepValue: string) => {
     const cleanCep = cepValue.replace(/\D/g, '');
@@ -723,6 +750,9 @@ export default function AdminPropertyForm() {
             setValue('banheiros', data.banheiros ?? data.bathrooms ?? stats.banheiros ?? 0);
             setValue('garageSpaces', data.vagas ?? data.garageSpaces ?? stats.vagas ?? 0);
             setValue('vagas', data.vagas ?? data.garageSpaces ?? stats.vagas ?? 0);
+            setValue('usefulArea', toNumber(data.usefulArea ?? data.areaUtil ?? 0));
+            setValue('areaConstruida', toNumber(data.areaConstruida ?? 0));
+            setValue('totalArea', toNumber(data.totalArea ?? data.areaTotal ?? 0));
 
             // Normalize "Comprar" to "Venda" or variations
             const loadedBType = String(data.businessType || data.tipoNegocio || 'Venda').toLowerCase();
@@ -1317,11 +1347,27 @@ export default function AdminPropertyForm() {
       const computedSalas = toNumber(data.salas ?? 0) || getQtyByName("Número de salas") || getQtyByName("Salas");
       propertyData.salas = Math.floor(computedSalas);
 
-      // Core areas forced as real numbers:
-      propertyData.areaUtil = toNumber(data.usefulArea ?? data.areaUtil ?? 0);
-      propertyData.usefulArea = toNumber(data.usefulArea ?? data.areaUtil ?? 0);
-      propertyData.areaTotal = toNumber(data.totalArea ?? data.areaTotal ?? 0);
-      propertyData.totalArea = toNumber(data.totalArea ?? data.areaTotal ?? 0);
+      // Core areas forced as real numbers + exact price per m² recalculation:
+      const savedAreaUtil = toNumber(data.usefulArea ?? data.areaUtil ?? 0);
+      const savedAreaConstruida = toNumber(data.areaConstruida ?? 0);
+      const savedAreaTotal = toNumber(data.totalArea ?? data.areaTotal ?? 0);
+      const savedAreaBase = savedAreaUtil > 0 ? savedAreaUtil : savedAreaConstruida > 0 ? savedAreaConstruida : savedAreaTotal;
+      const savedPriceVenda = toNumber(data.priceVenda ?? 0);
+      const savedPriceLocacao = toNumber(data.priceLocacao ?? 0);
+
+      propertyData.areaUtil = savedAreaUtil;
+      propertyData.usefulArea = savedAreaUtil;
+      propertyData.areaConstruida = savedAreaConstruida;
+      propertyData.areaTotal = savedAreaTotal;
+      propertyData.totalArea = savedAreaTotal;
+      propertyData.valorMetroQuadrado =
+        savedAreaBase > 0 && savedPriceVenda > 0
+          ? Math.round((savedPriceVenda / savedAreaBase) * 100) / 100
+          : 0;
+      propertyData.valorMetroQuadradoLocacao =
+        savedAreaBase > 0 && savedPriceLocacao > 0
+          ? Math.round((savedPriceLocacao / savedAreaBase) * 100) / 100
+          : 0;
 
       const computedElevadores = getQtyByName("Elevador") || getQtyByName("Elevadores");
       if (computedElevadores > 0) {
@@ -2830,7 +2876,7 @@ export default function AdminPropertyForm() {
             </div>
 
             {/* Metrics Summary Card */}
-            <div className="bg-white p-6 rounded-[2rem] border-2 border-gold/20 shadow-xl shadow-gold/5 animate-in fade-in zoom-in duration-500">
+            <div translate="no" className="notranslate bg-white p-6 rounded-[2rem] border-2 border-gold/20 shadow-xl shadow-gold/5 animate-in fade-in zoom-in duration-500">
                <div className="flex items-center gap-3 mb-6">
                   <div className="w-10 h-10 rounded-xl bg-gold/10 text-gold flex items-center justify-center">
                     <Grid size={20} />
@@ -2845,35 +2891,35 @@ export default function AdminPropertyForm() {
                   <div className="p-4 rounded-2xl bg-gray-50 border border-gray-100">
                     <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">Metragem Base</p>
                     <p className="text-xl font-display font-bold text-primary-black">
-                      {(Number(watch('usefulArea')) || Number(watch('areaConstruida')) || 0).toLocaleString('pt-BR')} m²
+                      {`${areaBase.toLocaleString('pt-BR')} m²`}
                     </p>
                     <p className="text-[10px] text-gray-400 mt-1 italic">
-                      {Number(watch('usefulArea')) > 0 ? "Usando Área Útil" : Number(watch('areaConstruida')) > 0 ? "Usando Área Construída" : "Informe a área"}
+                      {areaBaseLabel}
                     </p>
                   </div>
 
-                  {(watch('businessType') === 'Venda' || Number(watch('priceVenda')) > 0) && (
+                  {(String(watch('businessType') || '').toLowerCase().includes('vend') || priceVendaNum > 0) && (
                     <div className="p-4 rounded-2xl bg-primary-black text-white shadow-lg">
                       <p className="text-[9px] font-black text-gold uppercase tracking-widest mb-1">Valor por m² (Venda)</p>
-                      {watch('valorMetroQuadrado') > 0 ? (
+                      {valorM2VendaCalculado > 0 ? (
                         <p className="text-xl font-display font-bold text-white">
-                          {formatCurrency(watch('valorMetroQuadrado'))}/m²
+                          {`${formatCurrency(valorM2VendaCalculado)}/m²`}
                         </p>
                       ) : (
-                        <p className="text-[10px] text-gray-400 mt-1 italic">Informe valor e área útil</p>
+                        <p className="text-[10px] text-gray-400 mt-1 italic">Informe valor e metragem</p>
                       )}
                     </div>
                   )}
 
-                  {(watch('businessType') === 'Locação' || Number(watch('priceLocacao')) > 0) && (
+                  {((String(watch('businessType') || '').toLowerCase().includes('loca') && !String(watch('businessType') || '').toLowerCase().includes('tempor')) || priceLocacaoNum > 0) && (
                     <div className="p-4 rounded-2xl bg-gold text-primary-black shadow-lg">
                       <p className="text-[9px] font-black text-primary-black/60 uppercase tracking-widest mb-1">Valor por m² (Locação)</p>
-                      {watch('valorMetroQuadradoLocacao') > 0 ? (
+                      {valorM2LocacaoCalculado > 0 ? (
                         <p className="text-xl font-display font-bold text-primary-black">
-                          {formatCurrency(watch('valorMetroQuadradoLocacao'))}/m²
+                          {`${formatCurrency(valorM2LocacaoCalculado)}/m²`}
                         </p>
                       ) : (
-                        <p className="text-[10px] text-primary-black/60 mt-1 italic">Informe valor e área útil</p>
+                        <p className="text-[10px] text-primary-black/60 mt-1 italic">Informe valor e metragem</p>
                       )}
                     </div>
                   )}
