@@ -126,14 +126,14 @@ export function renderFormattedText(text: any, className: string = ""): React.Re
           return <div key={lineIdx} className="h-1" />;
         }
 
-        const isBullet = /^[*-•]\s+/.test(trimmed);
+        const isBullet = /^[*•-]\s+/.test(trimmed);
         const isNumbered = /^(\d+)[.)-]\s+/.test(trimmed);
 
         let content = trimmed;
         let prefix: React.ReactNode = null;
 
         if (isBullet) {
-          content = trimmed.replace(/^[*-•]\s+/, '');
+          content = trimmed.replace(/^[*•-]\s+/, '');
           prefix = <span className="inline-block w-3 text-gold shrink-0 font-black select-none">•</span>;
         } else if (isNumbered) {
           const match = trimmed.match(/^(\d+[.)-])\s+/);
@@ -2460,16 +2460,14 @@ const ContractA4PreviewInner: React.FC<ContractA4PreviewProps> = ({ contract: or
       // 9. Standard static locacao clauses
       const clausesList = [
         { titulo: "Da Destinação", texto: "O imóvel locado destina-se exclusivamente a uso residencial temporário (turismo), sendo vedada a sublocação, cessão ou empréstimo, total ou parcial, sob pena de rescisão contratual imediata e multa." },
-        { titulo: "Das Limitações de Hóspedes", texto: `O limite máximo de pessoas no imóvel é de ${safeText(r.limiteHospedes || 'Não informado')} hóspede(s). A permanência de pessoas acima do limite estipulado acarretará em multa diária adicional de 20% do valor da diária acumulada por pessoa excedente.` },
         { titulo: "Das Obrigações do Locatário", texto: "O LOCATÁRIO obriga-se a manter o imóvel nas mesmas condições de higiene, limpeza e conservação em que o recebeu, respeitando as normas internas e regulamento do condomínio, inclusive horários de silêncio." },
-        { titulo: "Das Vistorias e Danos", texto: "Caso ocorra qualquer dano estrutural, em móvel, eletrodoméstico ou utensílio decorrente de dolo ou culpa, o LOCATÁRIO autoriza o desconto correspondente do valor da caução descrita no item V ou indenização direta imediatamente." },
         { titulo: "Da Desocupação", texto: "O LOCATÁRIO desocupará o imóvel impreterivelmente na data e horários estabelecidos sob pena de multa de 1 (uma) diária cheia para cada hora de atraso, mais as diárias correntes." }
       ];
 
       addClauseBlocks(clausesList, "VI - Cláusulas e Condições da Locação", 1);
 
       // Optional Caucao Cláusula
-      let nextClauseIdx = 6;
+      let nextClauseIdx = clausesList.length + 1;
       if (Number(v.taxaCaucao) > 0) {
         const caucaoClause = {
           titulo: "Da Caução e Garantia Locatícia",
