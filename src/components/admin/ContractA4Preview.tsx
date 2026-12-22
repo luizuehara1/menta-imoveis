@@ -111,9 +111,31 @@ export function parseInlineBold(text: string): React.ReactNode[] {
  * - Formats bullet lists (*, -, •) and numbered lists (1., 2.)
  * - Preserves line breaks and paragraph spacing
  */
+export function normalizarTextoListaClausula(text: string): string {
+  if (!text) return '';
+  let normalized = String(text).replace(/\r\n/g, '\n').trim();
+  if (!normalized) return '';
+
+  // 1. Reattach orphan list markers placed on their own line (e.g., "3.\nManuela..." or "3.\n\nManuela...")
+  normalized = normalized.replace(/(^|\n)[ \t]*(\d{1,2}[.)])[ \t]*\n+[ \t]*(?=[^\s\n])/g, '$1$2 ');
+
+  // 2. If the text contains a numbered list (has "1."/"1)" and "2."/"2)"), ensure item 1 starts on a new line
+  const hasNumberedList = /(?:^|[\s.:;!?])1[.)]\s+/.test(normalized) && /(?:^|\s)2[.)]\s+/.test(normalized);
+  if (hasNumberedList) {
+    normalized = normalized.replace(/([.:;!?])[ \t]+(?=1[.)]\s+)/g, '$1\n');
+    // Put inline subsequent items (e.g., "39 anos 2. Mayara") on their own lines, avoiding legal references like "art. 2."
+    normalized = normalized.replace(
+      /(?<!\b(?:art|item|cl[áa]usula|par[áa]grafo|inciso|n[º°]?|r\$)\.?)[ \t]+(?=(?:[2-9]|[1-9]\d)[.)]\s+[A-ZÀ-Ú])/gi,
+      '\n'
+    );
+  }
+
+  return normalized;
+}
+
 export function renderFormattedText(text: any, className: string = ""): React.ReactNode {
   if (text === null || text === undefined) return null;
-  const rawStr = String(text).trim();
+  const rawStr = normalizarTextoListaClausula(String(text));
   if (!rawStr) return null;
 
   const lines = rawStr.split(/\r?\n/);
@@ -954,7 +976,7 @@ export function formatarTituloClausula(titulo: string, numero: number): string {
   
   let cleanTitle = String(titulo).trim();
   cleanTitle = cleanTitle
-    .replace(/^(cl[aá]usula\s*\d+[ªºa-z]?\s*[-–—:.]*)/i, '')
+    .replace(/^(cl[aá]usula\s*(?:\d+[ªºa-z]?)?\s*[-–—:.]*)/i, '')
     .replace(/^(\d+[ªº.]\s*[-–—:]*)/i, '')
     .replace(/^[-–—:\s]+/, '')
     .trim();
@@ -1076,10 +1098,10 @@ export function substituirVariaveisDinamicas(texto: string, contract: any = {}):
 
 export function splitClauseIntoSegments(texto: string): string[] {
   if (!texto) return [];
-  const clean = String(texto).trim();
+  const clean = normalizarTextoListaClausula(texto);
   if (!clean) return [];
 
-  // 1. Explicit paragraph breaks
+  // 1. Explicit paragraph breaks (\n\n)
   if (clean.includes('\n\n')) {
     const paras = clean.split(/\n\n+/).map(p => p.trim()).filter(Boolean);
     if (paras.length > 1) {
@@ -1087,11 +1109,40 @@ export function splitClauseIntoSegments(texto: string): string[] {
     }
   }
 
-  // 2. Sentences splitting:
+  // 2. Multi-line text with single line breaks (e.g., numbered lists, bullet lists, structured items)
+  // Preserve every line intact so numbered items ("1. Nome", "3. Nome") are NEVER split from their numbers
+  if (clean.includes('\n')) {
+    const lines = clean.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length <= 1) {
+      return lines;
+    }
+
+    const chunks: string[] = [];
+    let current = '';
+    for (const line of lines) {
+      if (!current) {
+        current = line;
+      } else if ((current + '\n' + line).length <= 260) {
+        current += '\n' + line;
+      } else {
+        chunks.push(current);
+        current = line;
+      }
+    }
+    if (current) {
+      chunks.push(current);
+    }
+    return chunks;
+  }
+
+  // 3. Single-paragraph sentence splitting:
   // If text is at least 140 characters with multiple sentences, split cleanly at sentence boundary
-  // so text can continue onto the next page naturally without leaving large empty holes on the current page
+  // without ever splitting right after numbered prefixes ("1.", "2.", etc.)
   if (clean.length > 140) {
-    const sentences = clean.split(/(?<=[.!?])\s+(?=[A-Z0-9À-Ú])/).map(s => s.trim()).filter(Boolean);
+    const sentences = clean
+      .split(/(?<!(?:^|\s)\d{1,3}\.)(?<=[.!?])\s+(?=[A-Z0-9À-Ú])/)
+      .map(s => s.trim())
+      .filter(Boolean);
     if (sentences.length >= 2) {
       const chunks: string[] = [];
       let current = '';
@@ -1114,9 +1165,12 @@ export function splitClauseIntoSegments(texto: string): string[] {
     }
   }
 
-  // 3. Long single sentence without period breaks (> 280 chars)
+  // 4. Long single sentence without period breaks (> 280 chars)
   if (clean.length > 280) {
-    const subParts = clean.split(/(?<=[;])\s+|(?<=,)\s+(?=(?:sendo|bem como|ficando|facultando-se|mediante|ressalvado|sob pena|devendo)\b)/i).map(s => s.trim()).filter(Boolean);
+    const subParts = clean
+      .split(/(?<=[;])\s+|(?<=,)\s+(?=(?:sendo|bem como|ficando|facultando-se|mediante|ressalvado|sob pena|devendo)\b)/i)
+      .map(s => s.trim())
+      .filter(Boolean);
     if (subParts.length >= 2) {
       const chunks: string[] = [];
       let current = '';
@@ -1147,6 +1201,7 @@ export interface PdfClauseSegmentBlockProps {
   contract?: any;
   isDense?: boolean;
   isFirstOnPage?: boolean;
+  hasNextSegment?: boolean;
 }
 
 export const PdfClauseSegmentBlock: React.FC<PdfClauseSegmentBlockProps> = ({
@@ -1157,13 +1212,14 @@ export const PdfClauseSegmentBlock: React.FC<PdfClauseSegmentBlockProps> = ({
   sectionTitle,
   contract = {},
   isDense = false,
-  isFirstOnPage = false
+  isFirstOnPage = false,
+  hasNextSegment = false
 }) => {
   const textoProcessado = substituirVariaveisDinamicas(texto, contract);
   const showContinuationNotice = isContinuation && isFirstOnPage;
 
   return (
-    <div className={`clause-item text-justify avoid-break ${isDense ? 'mb-1' : 'mb-1.5'}`}>
+    <div className={`clause-item text-justify avoid-break ${hasNextSegment || isDense ? 'mb-1' : 'mb-1.5'}`}>
       {sectionTitle && sectionTitle.trim() !== "" && (
         <h3 className="section-title text-[11px] font-black uppercase text-black tracking-wider bg-gray-50 border-l-2 border-gold py-0.5 px-1.5 mb-1">
           {sectionTitle}
@@ -1707,6 +1763,7 @@ const ContractA4PreviewInner: React.FC<ContractA4PreviewProps> = ({ contract: or
         } else {
           segments.forEach((seg, sIdx) => {
             const isFirstSegment = sIdx === 0;
+            const hasNextSegment = sIdx < segments.length - 1;
             addBlock(
               (ctx) => (
                 <PdfClauseSegmentBlock
@@ -1718,6 +1775,7 @@ const ContractA4PreviewInner: React.FC<ContractA4PreviewProps> = ({ contract: or
                   contract={contract}
                   isDense={isDenseMode}
                   isFirstOnPage={ctx?.isFirstOnPage}
+                  hasNextSegment={hasNextSegment}
                 />
               ),
               estimateHeight(seg) + (isFirstSegment ? (sectionTitleForThis ? 14 : 8) : 4)
